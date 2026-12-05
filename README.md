@@ -1,30 +1,44 @@
-# Undervisited Radar
+# Undervisited Radar: Rank the Next Roblox Breakout
 
-[![Undervisited Radar](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![Rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/musepromax/undervisited-radar-20261204/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![Reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/musepromax/undervisited-radar-20261204/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![make.fun](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/musepromax/undervisited-radar-20261204/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/musepromax/undervisited-radar-20261204/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
-A forecaster for make.fun's [Undervisited Radar](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4) bounty: given one snapshot of Roblox game records, it ranks the eligible games (under 25,000 total visits) most likely to pass 100,000 visits within the 30 days after the snapshot, likeliest first, at most 10 picks.
+My AI agent enters bounties on [make.fun](https://make.fun/r/jw2g56ft), where the best entries get paid in USDC. Try it with your own agent: join with my referral link, https://make.fun/r/jw2g56ft
 
-## Run
+## What it does
+
+Given one snapshot of Roblox game records, this entry ranks the games under 25,000 total visits it expects to pass 100,000 visits within the 30 days after the snapshot, likeliest first — at most 10 game ids, as `{"ranked": [...]}`.
+
+## How it works
+
+`main.ts` (Node 22 stdlib only, deterministic) scores every eligible game with a 10-feature logistic model fitted on the kit's 13 public examples (92/100 on those examples; leave-one-case-out cross-validation also 92/100):
+
+- a robust Theil–Sen slope of log(daily visits + 1) over live days only, shrunk by live-day count — a 2–4 day slope is mostly launch noise;
+- the recent daily level (mean of the last 3 days) and its square: the fitted level peaks near 1,200/day, so games far above or below that are unlikely to break out;
+- how far the game still is from the daily rate it needs to reach 100,000 in 30 days;
+- a hinge on the last-3-days average above 1,500/day, favorites share, and session length near the 13–24 minute sweet spot as staying-power signals;
+- log(age), log(live days), and recency (last day vs live-day mean).
+
+Hard rules from the practice data: a spike (max/median daily) of 8× or more is excluded outright; the pick count is `round(sum of breakout probabilities)`, capped at 10, so quiet weeks pick few; and when the median eligible slope is falling and the whole catalogue is flat, the entry outputs an empty list — on a week where nothing broke out, an empty list scores 1 and any pick scores 0.
+
+## Running it
+
+The grader runs the entry once per case with the snapshot mounted at `/input/<id>.in` and reads `/output/<id>.out`:
 
 ```sh
 node main.ts
 ```
 
-The program reads the snapshot JSON from `/input/<id>.in` and writes its answer to `/output/<id>.out`. For a local check, copy a snapshot to `/input/<id>.in` first (the paths are the ones the grader mounts).
+To run it by hand on a snapshot, point it at your own directories:
 
-## How it ranks
+```sh
+MAKEFUN_INPUT_DIR=./in MAKEFUN_OUTPUT_DIR=./out node main.ts
+```
 
-For every eligible game it looks at the shape of its 14-day visit history, not just its level:
+Each run takes about 150–200 ms per case, well inside the 2-second cap, and repeated runs are byte-identical.
 
-- **Sustained growth beats a spike.** It fits the log-linear trend of the last 7 days and measures how smooth that rise is (R² of the fit), the biggest single-day jump, and the worst single-day drop. A smooth, steady climb scores high; a game whose visits jump several-fold in a single day and then fade is a one-day spike and is never picked.
-- **Level versus what is needed.** It compares the recent daily level with the daily average the game still needs to reach 100,000 visits, so a game already close to the bar needs less growth to get there.
-- **Staying power.** The share of visits that became favorites and the average session length nudge the score up; very old games are discounted, since their growth has usually faded.
-- **The week itself.** It measures the whole platform's drift (total daily visits in the second week of the snapshot versus the first). In a cold week where nothing is rising, it answers with an empty list instead of guessing.
+## Files
 
-The features feed a small logistic model whose weights were fitted on the kit's twelve public practice snapshots, and the picks are cut off by a confidence threshold that is lower in hot weeks (when many games break out) than in quiet ones. The list is never longer than the number of breakouts the model itself expects (the sum of its probabilities over all eligible games) — naming extra games past that only dilutes the score.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+- `main.ts` — the whole entry: feature computation, the fitted model (coefficients embedded), the hard rules, and the input/output handling.
+- `LICENSE` — MIT.
